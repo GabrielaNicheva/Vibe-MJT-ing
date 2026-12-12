@@ -1,0 +1,207 @@
+package bg.sofia.uni.fmi.mjt.vibe;
+
+import bg.sofia.uni.fmi.mjt.vibe.api.VibeOrchestratorAPI;
+import bg.sofia.uni.fmi.mjt.vibe.entity.BatchAssignment;
+import bg.sofia.uni.fmi.mjt.vibe.entity.Capability;
+import bg.sofia.uni.fmi.mjt.vibe.entity.CapabilityGap;
+import bg.sofia.uni.fmi.mjt.vibe.entity.FleetStatistics;
+import bg.sofia.uni.fmi.mjt.vibe.entity.Model;
+import bg.sofia.uni.fmi.mjt.vibe.entity.Prompt;
+import bg.sofia.uni.fmi.mjt.vibe.entity.PromptModelScore;
+import bg.sofia.uni.fmi.mjt.vibe.entity.RoutingResult;
+import bg.sofia.uni.fmi.mjt.vibe.exceptions.ModelAlreadyExistsException;
+import bg.sofia.uni.fmi.mjt.vibe.exceptions.ModelNotFoundException;
+import bg.sofia.uni.fmi.mjt.vibe.exceptions.NoEligibleModelException;
+import bg.sofia.uni.fmi.mjt.vibe.scoring.ScoringStrategy;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+public class VibeOrchestrator implements VibeOrchestratorAPI {
+    private final Map<String, Model> models;
+
+    public VibeOrchestrator() {
+        this.models = new HashMap<>();
+    }
+
+    @Override
+    public Model registerModel(Model model) {
+        if (model == null) {
+            throw new IllegalArgumentException("Model cannot be null");
+        }
+
+        if (models.containsKey(model.id())) {
+            throw new ModelAlreadyExistsException("Model with id = " + model.id() + " already exists");
+        }
+
+        models.put(model.id(), model);
+
+        return model;
+    }
+
+    @Override
+    public Model deregisterModel(String modelId) {
+        if (modelId == null || modelId.isBlank()) {
+            throw new IllegalArgumentException("Model cannot be null or blank");
+        }
+
+        if (!models.containsKey(modelId)) {
+            throw new ModelNotFoundException("Model with id = " + modelId + " doesn't exist");
+        }
+
+        return models.remove(modelId);
+    }
+
+    @Override
+    public RoutingResult route(Prompt prompt, ScoringStrategy strategy) {
+        if (prompt == null) {
+            throw new IllegalArgumentException("Prompt cannot be null");
+        }
+
+        if (strategy == null) {
+            throw new IllegalArgumentException("Strategy cannot be null");
+        }
+
+        List<Model> possibleModels = findEligibleModels(prompt);
+
+        if (possibleModels.isEmpty()) {
+            throw new NoEligibleModelException("There aren't models for prompt with id" + prompt.id());
+        }
+
+        List<Map.Entry<String, Double>> sortedModels  = calculateScoringResultSorted(prompt, strategy, possibleModels);
+        return createRoutingResult(prompt, sortedModels);
+    }
+
+    @Override
+    public List<Model> findEligibleModels(Prompt prompt) {
+        if (prompt == null) {
+            throw new IllegalArgumentException("Prompt cannot be null");
+        }
+
+        List<Model> acceptedModels = new ArrayList<>();
+
+        for (Model model : models.values()) {
+            if (isEligible(model, prompt)) {
+                acceptedModels.add(model);
+            }
+        }
+
+        acceptedModels.sort(new Comparator<Model>() {
+            @Override
+            public int compare(Model m1, Model m2) {
+                return m1.id().compareTo(m2.id());
+            }
+        });
+
+        return Collections.unmodifiableList(acceptedModels);
+    }
+
+    @Override
+    public BatchAssignment routeBatch(List<Prompt> prompts, ScoringStrategy strategy) {
+        List<PromptModelScore> pairs = generateAllPossiblePairs(prompts, strategy);
+
+        Set<String> assignedPromptIds = new HashSet<>();
+        Map<String, Integer> remainingCapacity = new HashMap<>();
+        Map<String, String> promptToModel = new HashMap<>();
+        for (Model model : models.values()) {
+            remainingCapacity.put(model.id(), model.capacity());
+        }
+
+        for (PromptModelScore pair : pairs) {
+            if (!assignedPromptIds.contains(pair.prompt().id())) {
+                int capacity = 
+                if (pair.model().capacity() <= remainingCapacity.get(pair.model().id())) {
+                    remainingCapacity.put(pair.model().id(), )
+                }
+            }
+        }
+    }
+
+    @Override
+    public BatchAssignment routeBatchOptimal(List<Prompt> prompts, ScoringStrategy strategy) {
+        return null;
+    }
+
+    @Override
+    public List<CapabilityGap> analyzeCapabilityGaps(List<Prompt> prompts, int limit) {
+        return List.of();
+    }
+
+    @Override
+    public FleetStatistics getFleetStatistics(List<Prompt> observedPrompts) {
+        return null;
+    }
+
+    private boolean isEligible(Model model, Prompt prompt) {
+        for (Capability capability : prompt.requiredCapabilities()) {
+            if (!model.capabilities().contains(capability)) {
+                return false;
+            }
+        }
+
+        if (model.contextWindowTokens() < prompt.estimatedTokens()) {
+            return false;
+        }
+
+        if (model.costPerKToken().compareTo(prompt.maxCostPerKToken()) > 0) {
+            return false;
+        }
+
+        if (model.latencyMillis() > prompt.maxLatencyMillis()) {
+            return false;
+        }
+        return true;
+    }
+
+    private RoutingResult createRoutingResult(Prompt prompt, List<Map.Entry<String, Double>> sortedModels) {
+        Model chosen = models.get(sortedModels.getFirst().getKey());
+        double scoreChosen = sortedModels.getFirst().getValue();
+        List<Model> alternatives = new ArrayList<>();
+
+        for (int i = 1; i < sortedModels.size(); i++) {
+            alternatives.add(models.get(sortedModels.get(i).getKey()));
+        }
+
+        return new RoutingResult(prompt, chosen, scoreChosen, alternatives);
+    }
+
+    private List<Map.Entry<String, Double>> calculateScoringResultSorted(Prompt prompt,
+            ScoringStrategy strategy, List<Model> possibleModels) {
+
+        Map<String, Double> modelIdScore = new HashMap<>();
+
+        for (Model model : possibleModels) {
+            double score = strategy.score(model, prompt);
+            modelIdScore.put(model.id(), score);
+        }
+
+        List<Map.Entry<String, Double>> sortedModels = new ArrayList<>(modelIdScore.entrySet());
+        Collections.sort(sortedModels, new ModelScoreComparator());
+
+        return sortedModels;
+    }
+
+    private List<PromptModelScore> generateAllPossiblePairs(List<Prompt> prompts, ScoringStrategy strategy) {
+        List<PromptModelScore> pairs = new ArrayList<>();
+
+        for (Prompt prompt : prompts) {
+            for (Model model : models.values()) {
+                if (isEligible(model, prompt)) {
+                    double score = strategy.score(model, prompt);
+                    pairs.add(new PromptModelScore(prompt, model, score));
+                }
+            }
+        }
+
+        pairs.sort(new PromptModelScoreComparator());
+
+        return  pairs;
+    }
+
+}
