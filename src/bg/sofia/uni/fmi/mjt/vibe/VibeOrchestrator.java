@@ -104,30 +104,30 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
 
     @Override
     public BatchAssignment routeBatch(List<Prompt> prompts, ScoringStrategy strategy) {
+        if (prompts == null) {
+            throw new IllegalArgumentException("Prompts cannot be null");
+        }
+
+        for (Prompt prompt : prompts) {
+            if (prompt == null) {
+                throw new IllegalArgumentException("Prompts cannot contain a null prompt");
+            }
+        }
+
+        if (strategy == null) {
+            throw new IllegalArgumentException("Strategy cannot be null");
+        }
+
         List<PromptModelScore> pairs = generateAllPossiblePairs(prompts, strategy);
 
         Set<String> assignedPromptIds = new HashSet<>();
         Map<String, Integer> remainingCapacity = new HashMap<>();
         Map<String, String> promptToModel = new HashMap<>();
-        double totalScore = 0.0;
-
         for (Model model : models.values()) {
             remainingCapacity.put(model.id(), model.capacity());
         }
 
-        for (PromptModelScore pair : pairs) {
-            if (!assignedPromptIds.contains(pair.prompt().id())) {
-                int currentCapacity = remainingCapacity.get(pair.model().id());
-                if (currentCapacity >= pair.model().capacity()) {
-                    int newCapacity = currentCapacity - pair.model().capacity();
-                    remainingCapacity.put(pair.model().id(), newCapacity);
-
-                    assignedPromptIds.add(pair.prompt().id());
-                    promptToModel.put(pair.prompt().id(), pair.model().id());
-                    totalScore += pair.score();
-                }
-            }
-        }
+        double totalScore = assignPairs(pairs, remainingCapacity, promptToModel, assignedPromptIds);
 
         return createBatchAssignment(promptToModel, prompts, assignedPromptIds, totalScore);
     }
@@ -218,11 +218,35 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
 
         List<String> unassignedpromptIds = new ArrayList<>();
         for (Prompt prompt : prompts) {
-            if (!assignedPromptIds.contains(prompt)) {
+            if (!assignedPromptIds.contains(prompt.id())) {
                 unassignedpromptIds.add(prompt.id());
             }
         }
 
         return new BatchAssignment(promptToModel, unassignedpromptIds, totalScore);
+    }
+
+    private double assignPairs(List<PromptModelScore> pairs, Map<String, Integer> remainingCapacity,
+                                Map<String, String> promptToModel, Set<String> assignedPromptIds) {
+
+        double totalScore = 0.0;
+
+        for (PromptModelScore pair : pairs) {
+            String promptId = pair.prompt().id();
+            String modelId = pair.model().id();
+
+            int capacity = remainingCapacity.get(modelId);
+
+            if (!assignedPromptIds.contains(promptId) && capacity > 0) {
+                assignedPromptIds.add(promptId);
+                promptToModel.put(promptId, modelId);
+
+                remainingCapacity.put(modelId, capacity - 1);
+
+                totalScore += pair.score();
+            }
+        }
+
+        return totalScore;
     }
 }
