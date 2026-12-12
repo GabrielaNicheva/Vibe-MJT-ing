@@ -109,18 +109,27 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
         Set<String> assignedPromptIds = new HashSet<>();
         Map<String, Integer> remainingCapacity = new HashMap<>();
         Map<String, String> promptToModel = new HashMap<>();
+        double totalScore = 0.0;
+
         for (Model model : models.values()) {
             remainingCapacity.put(model.id(), model.capacity());
         }
 
         for (PromptModelScore pair : pairs) {
             if (!assignedPromptIds.contains(pair.prompt().id())) {
-                int capacity = 
-                if (pair.model().capacity() <= remainingCapacity.get(pair.model().id())) {
-                    remainingCapacity.put(pair.model().id(), )
+                int currentCapacity = remainingCapacity.get(pair.model().id());
+                if (currentCapacity >= pair.model().capacity()) {
+                    int newCapacity = currentCapacity - pair.model().capacity();
+                    remainingCapacity.put(pair.model().id(), newCapacity);
+
+                    assignedPromptIds.add(pair.prompt().id());
+                    promptToModel.put(pair.prompt().id(), pair.model().id());
+                    totalScore += pair.score();
                 }
             }
         }
+
+        return createBatchAssignment(promptToModel, prompts, assignedPromptIds, totalScore);
     }
 
     @Override
@@ -204,4 +213,16 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
         return  pairs;
     }
 
+    private BatchAssignment createBatchAssignment(Map<String, String> promptToModel, List<Prompt> prompts,
+            Set<String> assignedPromptIds, double totalScore) {
+
+        List<String> unassignedpromptIds = new ArrayList<>();
+        for (Prompt prompt : prompts) {
+            if (!assignedPromptIds.contains(prompt)) {
+                unassignedpromptIds.add(prompt.id());
+            }
+        }
+
+        return new BatchAssignment(promptToModel, unassignedpromptIds, totalScore);
+    }
 }
