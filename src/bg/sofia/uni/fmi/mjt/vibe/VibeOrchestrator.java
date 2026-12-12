@@ -139,7 +139,34 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
 
     @Override
     public List<CapabilityGap> analyzeCapabilityGaps(List<Prompt> prompts, int limit) {
-        return List.of();
+        if (prompts == null) {
+            throw new IllegalArgumentException("Prompts cannot be null");
+        }
+
+        if (limit <= 0) {
+            throw new IllegalArgumentException("Limit must be positive");
+        }
+
+        for (Prompt prompt : prompts) {
+            if (prompt == null) {
+                throw new IllegalArgumentException("Prompts cannot contain null elements");
+            }
+        }
+
+        Set<Capability> fleetCapabilities = allCapabilities();
+        Map<Capability, Integer> unlockCounts = new HashMap<>();
+
+        for (Prompt prompt : prompts) {
+            countUnlockableCapability(prompt, fleetCapabilities, unlockCounts);
+        }
+        List<CapabilityGap> result = new ArrayList<>();
+        for (Map.Entry<Capability, Integer> entry : unlockCounts.entrySet()) {
+            result.add(new CapabilityGap(entry.getKey(), entry.getValue()));
+        }
+
+        result.sort(new CapabilityGapComparator());
+        int resultSize = Math.min(limit, result.size());
+        return List.copyOf(result.subList(0, resultSize));
     }
 
     @Override
@@ -154,6 +181,11 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
             }
         }
 
+        return isEligibleExceptCapabilities(model, prompt);
+    }
+
+    private boolean isEligibleExceptCapabilities(Model model, Prompt prompt) {
+
         if (model.contextWindowTokens() < prompt.estimatedTokens()) {
             return false;
         }
@@ -166,6 +198,80 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
             return false;
         }
         return true;
+    }
+
+    private Set<Capability> allCapabilities() {
+        Set<Capability> capabilities = new HashSet<>();
+
+        for (Model model : models.values()) {
+            capabilities.addAll(model.capabilities());
+        }
+
+        return capabilities;
+    }
+
+    private Capability findSingleMissingCapability(Prompt prompt, Set<Capability> fleetCapabilities) {
+        Capability missing = null;
+
+        for (Capability capability : prompt.requiredCapabilities()) {
+
+            if (!fleetCapabilities.contains(capability)) {
+                if (missing != null) {
+                    return null;
+                }
+
+                missing = capability;
+            }
+        }
+
+        return missing;
+    }
+
+    private boolean canUnlockPrompt(Prompt prompt, Capability missing) {
+        for (Model model : models.values()) {
+            if (!isEligibleExceptCapabilities(model, prompt)) {
+                continue;
+            }
+            boolean supportsOtherCapabilities = true;
+
+            for (Capability capability : prompt.requiredCapabilities()) {
+                if (capability != missing && !model.capabilities().contains(capability)) {
+                    supportsOtherCapabilities = false;
+                    break;
+                }
+            }
+
+            if (supportsOtherCapabilities) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void countUnlockableCapability(Prompt prompt, Set<Capability> fleetCapabilities,
+                                           Map<Capability, Integer> unlockCounts) {
+        if (hasEligibleModel(prompt)) {
+            return;
+        }
+
+        Capability missing = findSingleMissingCapability(prompt, fleetCapabilities);
+
+        if (missing == null || !canUnlockPrompt(prompt, missing)) {
+            return;
+        }
+
+        unlockCounts.put(missing, unlockCounts.getOrDefault(missing, 0) + 1);
+    }
+
+    private boolean hasEligibleModel(Prompt prompt) {
+        for (Model model : models.values()) {
+            if (isEligible(model, prompt)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private RoutingResult createRoutingResult(Prompt prompt, List<Map.Entry<String, Double>> sortedModels) {
