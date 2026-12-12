@@ -78,7 +78,7 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
             throw new NoEligibleModelException("There aren't models for prompt with id" + prompt.id());
         }
 
-        List<Map.Entry<String, Double>> sortedModels  = calculateScoringResultSorted(prompt, strategy, possibleModels);
+        List<Map.Entry<String, Double>> sortedModels = calculateScoringResultSorted(prompt, strategy, possibleModels);
         return createRoutingResult(prompt, sortedModels);
     }
 
@@ -138,7 +138,33 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
 
     @Override
     public BatchAssignment routeBatchOptimal(List<Prompt> prompts, ScoringStrategy strategy) {
-        return null;
+        if (prompts == null) {
+            throw new IllegalArgumentException("Prompts cannot be null");
+        }
+
+        for (Prompt prompt : prompts) {
+            if (prompt == null) {
+                throw new IllegalArgumentException("Prompts cannot contain a null prompt");
+            }
+        }
+
+        if (strategy == null) {
+            throw new IllegalArgumentException("Strategy cannot be null");
+        }
+
+        List<PromptModelScore> pairs = generateAllPossiblePairs(prompts, strategy);
+        Map<String, Integer> remainingCapacity = new HashMap<>();
+
+        for (Model model : models.values()) {
+            remainingCapacity.put(model.id(), model.capacity());
+        }
+
+        Map<String, String> promptToModel = new HashMap<>();
+        Set<String> assignedPromptIds = new HashSet<>();
+
+        OptimalAssignment best = new OptimalAssignment();
+        findOptimalAssignment(0, pairs, remainingCapacity, promptToModel, assignedPromptIds, 0.0, best);
+        return createBatchAssignment(best.promptToModel, prompts, best.assignedPromptIds, best.totalScore);
     }
 
     @Override
@@ -231,7 +257,7 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
         List<Map.Entry<Capability, Integer>> result = new ArrayList<>(countCapability.entrySet());
         result.sort(new MostCommonCapabilityComparator());
 
-        return  result.get(0).getKey();
+        return result.get(0).getKey();
     }
 
     private String cheapestModelId() {
@@ -374,7 +400,8 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
     }
 
     private List<Map.Entry<String, Double>> calculateScoringResultSorted(Prompt prompt,
-            ScoringStrategy strategy, List<Model> possibleModels) {
+                                                                         ScoringStrategy strategy,
+                                                                         List<Model> possibleModels) {
 
         Map<String, Double> modelIdScore = new HashMap<>();
 
@@ -403,11 +430,11 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
 
         pairs.sort(new PromptModelScoreComparator());
 
-        return  pairs;
+        return pairs;
     }
 
     private BatchAssignment createBatchAssignment(Map<String, String> promptToModel, List<Prompt> prompts,
-            Set<String> assignedPromptIds, double totalScore) {
+                                                  Set<String> assignedPromptIds, double totalScore) {
 
         List<String> unassignedpromptIds = new ArrayList<>();
         for (Prompt prompt : prompts) {
@@ -420,7 +447,7 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
     }
 
     private double assignPairs(List<PromptModelScore> pairs, Map<String, Integer> remainingCapacity,
-                                Map<String, String> promptToModel, Set<String> assignedPromptIds) {
+                               Map<String, String> promptToModel, Set<String> assignedPromptIds) {
 
         double totalScore = 0.0;
 
@@ -441,5 +468,46 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
         }
 
         return totalScore;
+    }
+
+    private void findOptimalAssignment(int index, List<PromptModelScore> pairs, Map<String, Integer> remainingCapacity,
+                                       Map<String, String> promptToModel, Set<String> assignedPromptIds,
+                                       double currentScore, OptimalAssignment best) {
+        if (index == pairs.size()) {
+
+            if (Double.compare(currentScore, best.totalScore) > 0) {
+                best.totalScore = currentScore;
+                best.promptToModel = new HashMap<>(promptToModel);
+                best.assignedPromptIds = new HashSet<>(assignedPromptIds);
+            }
+            return;
+        }
+        PromptModelScore pair = pairs.get(index);
+        String promptId = pair.prompt().id();
+        String modelId = pair.model().id();
+        int capacity = remainingCapacity.get(modelId);
+        if (!assignedPromptIds.contains(promptId) && capacity > 0) {
+            assignedPromptIds.add(promptId);
+            promptToModel.put(promptId, modelId);
+            remainingCapacity.put(modelId, capacity - 1);
+
+            findOptimalAssignment(index + 1, pairs, remainingCapacity, promptToModel,
+                assignedPromptIds, currentScore + pair.score(), best);
+
+            assignedPromptIds.remove(promptId);
+            promptToModel.remove(promptId);
+            remainingCapacity.put(modelId, capacity);
+        }
+
+        findOptimalAssignment(index + 1, pairs, remainingCapacity,
+            promptToModel, assignedPromptIds, currentScore, best);
+    }
+
+    private static class OptimalAssignment {
+        private double totalScore = Double.NEGATIVE_INFINITY;
+
+        private Map<String, String> promptToModel = new HashMap<>();
+
+        private Set<String> assignedPromptIds = new HashSet<>();
     }
 }
