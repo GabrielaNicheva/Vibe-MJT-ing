@@ -1,6 +1,10 @@
 package bg.sofia.uni.fmi.mjt.vibe;
 
 import bg.sofia.uni.fmi.mjt.vibe.api.VibeOrchestratorAPI;
+import bg.sofia.uni.fmi.mjt.vibe.comparators.CapabilityGapComparator;
+import bg.sofia.uni.fmi.mjt.vibe.comparators.ModelScoreComparator;
+import bg.sofia.uni.fmi.mjt.vibe.comparators.MostCommonCapabilityComparator;
+import bg.sofia.uni.fmi.mjt.vibe.comparators.PromptModelScoreComparator;
 import bg.sofia.uni.fmi.mjt.vibe.entity.BatchAssignment;
 import bg.sofia.uni.fmi.mjt.vibe.entity.Capability;
 import bg.sofia.uni.fmi.mjt.vibe.entity.CapabilityGap;

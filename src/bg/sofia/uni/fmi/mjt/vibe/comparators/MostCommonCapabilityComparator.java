@@ -1,4 +1,4 @@
-package bg.sofia.uni.fmi.mjt.vibe;
+package bg.sofia.uni.fmi.mjt.vibe.comparators;
 
 import bg.sofia.uni.fmi.mjt.vibe.entity.Capability;
 
