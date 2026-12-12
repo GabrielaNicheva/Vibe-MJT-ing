@@ -171,7 +171,90 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
 
     @Override
     public FleetStatistics getFleetStatistics(List<Prompt> observedPrompts) {
-        return null;
+        if (observedPrompts == null) {
+            throw new IllegalArgumentException("Observed prompts cannot be null");
+        }
+
+        for (Prompt prompt : observedPrompts) {
+            if (prompt == null) {
+                throw new IllegalArgumentException("Observed prompts cannot cantain null prompts");
+            }
+        }
+
+        Capability mostCommon = mostCommonCapability();
+        Capability mostDemanded = mostDemandedCapability(observedPrompts);
+        String cheapestModelId = cheapestModelId();
+        double averageContext = averageContextWindow();
+
+        return new FleetStatistics(models.size(), mostCommon, mostDemanded, cheapestModelId, averageContext);
+
+    }
+
+    private Capability mostCommonCapability() {
+        if (models.isEmpty()) {
+            return null;
+        }
+
+        Map<Capability, Integer> countCapability = new HashMap<>();
+
+        for (Model model : models.values()) {
+            for (Capability capability : model.capabilities()) {
+                countCapability.put(capability, countCapability.getOrDefault(capability, 0) + 1);
+            }
+        }
+
+        List<Map.Entry<Capability, Integer>> result = new ArrayList<>();
+        for (var entry : countCapability.entrySet()) {
+            result.add(Map.entry(entry.getKey(), entry.getValue()));
+        }
+
+        result.sort(new MostCommonCapabilityComparator());
+        return result.get(0).getKey();
+    }
+
+    private Capability mostDemandedCapability(List<Prompt> observedPrompts) {
+        if (observedPrompts.isEmpty()) {
+            return null;
+        }
+        Map<Capability, Integer> countCapability = new HashMap<>();
+
+        for (Prompt prompt : observedPrompts) {
+            for (Capability capability : prompt.requiredCapabilities()) {
+                countCapability.put(capability, countCapability.getOrDefault(capability, 0) + 1);
+            }
+        }
+
+        List<Map.Entry<Capability, Integer>> result = new ArrayList<>(countCapability.entrySet());
+        result.sort(new MostCommonCapabilityComparator());
+
+        return  result.get(0).getKey();
+    }
+
+    private String cheapestModelId() {
+        Model cheapest = null;
+
+        for (Model model : models.values()) {
+            if (cheapest == null || model.costPerKToken().compareTo(cheapest.costPerKToken()) < 0
+                || (model.costPerKToken().compareTo(cheapest.costPerKToken()) == 0
+                && model.id().compareTo(cheapest.id()) < 0)) {
+                cheapest = model;
+            }
+        }
+
+        return cheapest == null ? null : cheapest.id();
+    }
+
+    private double averageContextWindow() {
+        if (models.isEmpty()) {
+            return 0.0;
+        }
+
+        double sum = 0;
+        for (Model model : models.values()) {
+            sum += model.contextWindowTokens();
+        }
+        double size = models.size();
+        return sum / size;
     }
 
     private boolean isEligible(Model model, Prompt prompt) {
