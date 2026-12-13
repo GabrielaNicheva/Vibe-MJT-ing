@@ -400,8 +400,7 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
     }
 
     private List<Map.Entry<String, Double>> calculateScoringResultSorted(Prompt prompt,
-                                                                         ScoringStrategy strategy,
-                                                                         List<Model> possibleModels) {
+            ScoringStrategy strategy, List<Model> possibleModels) {
 
         Map<String, Double> modelIdScore = new HashMap<>();
 
