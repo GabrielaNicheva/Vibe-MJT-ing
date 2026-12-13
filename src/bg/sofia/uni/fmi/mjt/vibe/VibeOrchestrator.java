@@ -505,9 +505,7 @@ public class VibeOrchestrator implements VibeOrchestratorAPI {
 
     private static class OptimalAssignment {
         private double totalScore = Double.NEGATIVE_INFINITY;
-
         private Map<String, String> promptToModel = new HashMap<>();
-
         private Set<String> assignedPromptIds = new HashSet<>();
     }
 }
