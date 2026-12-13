@@ -19,12 +19,18 @@ public record Prompt(String id, Set<Capability> requiredCapabilities, int estima
             throw new IllegalArgumentException("Estimated tokens must be a positive number");
         }
 
-        if (maxCostPerKToken == null || maxCostPerKToken.compareTo(BigDecimal.ONE) < 0) {
+        if (maxCostPerKToken == null || maxCostPerKToken.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("Max cost per k token must be non negative number");
         }
 
         if (maxLatencyMillis < 0) {
             throw new IllegalArgumentException("Max latency millis must be a non negative number");
+        }
+
+        for (Capability capability : requiredCapabilities) {
+            if (capability == null) {
+                throw new IllegalArgumentException("Required capabilities cannot contain null");
+            }
         }
 
         requiredCapabilities = Set.copyOf(requiredCapabilities);
